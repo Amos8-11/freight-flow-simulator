@@ -114,7 +114,7 @@ canvas {
 <div id="game">
   <header>
     <strong>FREIGHT FLOW SIMULATOR</strong>
-    <span>v0.1.0</span>
+    <span>v0.1.1</span>
     <button id="reset">Reset</button>
   </header>
 
@@ -407,7 +407,7 @@ function frame(time) {
     travel=keys.w?1:keys.s?-1:0;
   }
 
-  speed+=(-travel*95-speed)*Math.min(1,dt*8);
+  speed+=(travel*95-speed)*Math.min(1,dt*8);
 
   const dh=-speed*Math.tan(steering)/52*dt;
   const mid=heading+dh/2;
@@ -431,8 +431,8 @@ function frame(time) {
 
   document.getElementById("status").textContent =
     collision?"CHASSIS CONTACT":
-    travel>0.02?"FORWARD - FORKS TRAILING":
-    travel<-0.02?"REVERSE - FORKS FIRST":
+    travel>0.02?"FORWARD - FORKS FIRST":
+travel<-0.02?"REVERSE - FORKS TRAILING":
     "NEUTRAL";
 
   requestAnimationFrame(frame);
