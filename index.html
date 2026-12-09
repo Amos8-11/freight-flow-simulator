@@ -1,0 +1,444 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Freight Flow Simulator</title>
+<style>
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #141a21;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+#game {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  padding-left: max(8px, env(safe-area-inset-left));
+  padding-right: max(8px, env(safe-area-inset-right));
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+button {
+  background: #344252;
+  color: white;
+  border: 1px solid #64748b;
+  border-radius: 6px;
+  padding: 8px 14px;
+}
+#layout {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+}
+.control {
+  width: 23%;
+  max-width: 210px;
+  text-align: center;
+  font-size: 11px;
+  color: #b6c2ce;
+}
+canvas {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+#arena {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#world {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#status {
+  text-align: center;
+  font-size: 11px;
+  padding: 5px;
+  color: #c4d0db;
+}
+#rotate {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: #141a21;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  z-index: 10;
+}
+@media (orientation: portrait) and (max-width: 700px) {
+  #rotate { display: flex; }
+}
+</style>
+</head>
+<body>
+<div id="rotate">
+  <div>
+    <h2>Rotate your phone</h2>
+    <p>Landscape mode is recommended.</p>
+  </div>
+</div>
+
+<div id="game">
+  <header>
+    <strong>FREIGHT FLOW SIMULATOR</strong>
+    <span>v0.1.0</span>
+    <button id="reset">Reset</button>
+  </header>
+
+  <div id="layout">
+    <div class="control">
+      <p>STEERING</p>
+      <canvas id="wheel" width="200" height="200"></canvas>
+      <p id="angle">0 degrees</p>
+    </div>
+
+    <div id="arena">
+      <canvas id="world" width="600" height="600"></canvas>
+    </div>
+
+    <div class="control">
+      <p>TRAVEL</p>
+      <canvas id="lever" width="200" height="200"></canvas>
+      <p>Forward / Reverse</p>
+    </div>
+  </div>
+
+  <div id="status">NEUTRAL</div>
+</div>
+
+<script>
+const world = document.getElementById("world");
+const wheel = document.getElementById("wheel");
+const lever = document.getElementById("lever");
+const ctx = world.getContext("2d");
+const wc = wheel.getContext("2d");
+const lc = lever.getContext("2d");
+
+let x = 300, y = 450, heading = 0;
+let steering = 0, travel = 0, speed = 0;
+let steeringPointer = null;
+let travelPointer = null;
+let previousAngle = 0;
+let collision = false;
+let keys = {};
+
+const racks = [];
+for (let i = 0; i < 5; i++) {
+  racks.push({x:20, y:20+i*114, w:150, h:100});
+  racks.push({x:430, y:20+i*114, w:150, h:100});
+}
+
+const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
+
+function reset() {
+  x = 300;
+  y = 450;
+  heading = 0;
+  steering = 0;
+  travel = 0;
+  speed = 0;
+  collision = false;
+  keys = {};
+}
+
+document.getElementById("reset").onclick = reset;
+
+document.addEventListener("contextmenu", e => e.preventDefault());
+document.addEventListener("selectstart", e => e.preventDefault());
+document.addEventListener("dragstart", e => e.preventDefault());
+
+function pointerPosition(e,canvas) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x:(e.clientX-r.left)*canvas.width/r.width,
+    y:(e.clientY-r.top)*canvas.height/r.height
+  };
+}
+
+wheel.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  if (steeringPointer !== null) return;
+  steeringPointer = e.pointerId;
+  wheel.setPointerCapture(e.pointerId);
+  const p = pointerPosition(e,wheel);
+  previousAngle = Math.atan2(p.y-100,p.x-100);
+});
+
+wheel.addEventListener("pointermove", e => {
+  if (e.pointerId !== steeringPointer) return;
+  const p = pointerPosition(e,wheel);
+  if (Math.hypot(p.x-100,p.y-100)<15) return;
+  const a = Math.atan2(p.y-100,p.x-100);
+  let delta = a-previousAngle;
+  while(delta>Math.PI) delta-=2*Math.PI;
+  while(delta<-Math.PI) delta+=2*Math.PI;
+  steering = clamp(steering+delta*0.65,-1.15,1.15);
+  previousAngle = a;
+});
+
+function releaseSteering(e) {
+  if(e.pointerId===steeringPointer) steeringPointer=null;
+}
+
+wheel.addEventListener("pointerup",releaseSteering);
+wheel.addEventListener("pointercancel",releaseSteering);
+wheel.addEventListener("lostpointercapture",releaseSteering);
+
+function updateTravel(e) {
+  const p = pointerPosition(e,lever);
+  travel = clamp((100-p.y)/75,-1,1);
+  if(Math.abs(travel)<0.08) travel=0;
+}
+
+lever.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  if(travelPointer!==null) return;
+  travelPointer=e.pointerId;
+  lever.setPointerCapture(e.pointerId);
+  updateTravel(e);
+});
+
+lever.addEventListener("pointermove",e=>{
+  if(e.pointerId===travelPointer) updateTravel(e);
+});
+
+function releaseTravel(e) {
+  if(e.pointerId===travelPointer) {
+    travelPointer=null;
+    travel=0;
+  }
+}
+
+lever.addEventListener("pointerup",releaseTravel);
+lever.addEventListener("pointercancel",releaseTravel);
+lever.addEventListener("lostpointercapture",releaseTravel);
+
+window.addEventListener("keydown",e=>{
+  keys[e.key.toLowerCase()]=true;
+  if(e.code==="Space") steering=0;
+});
+
+window.addEventListener("keyup",e=>{
+  keys[e.key.toLowerCase()]=false;
+});
+
+function stop() {
+  travel=0;
+  speed=0;
+  keys={};
+  steeringPointer=null;
+  travelPointer=null;
+}
+
+window.addEventListener("blur",stop);
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden) stop();
+});
+
+function rectangle(c,x,y,w,h,color) {
+  c.fillStyle=color;
+  c.fillRect(x,y,w,h);
+}
+
+function transform(lx,ly,px,py,a) {
+  return {
+    x:px+lx*Math.cos(a)-ly*Math.sin(a),
+    y:py+lx*Math.sin(a)+ly*Math.cos(a)
+  };
+}
+
+function blocked(px,py,a) {
+  for(let lx=-28;lx<=28;lx+=7) {
+    for(let ly=-30;ly<=48;ly+=6) {
+      const p=transform(lx,ly,px,py,a);
+      if(p.x<0||p.x>600||p.y<0||p.y>600) return true;
+      if(racks.some(r=>
+        p.x>=r.x&&p.x<=r.x+r.w&&
+        p.y>=r.y&&p.y<=r.y+r.h
+      )) return true;
+    }
+  }
+  return false;
+}
+
+function drawWorld() {
+  rectangle(ctx,0,0,600,600,"#303943");
+
+  ctx.strokeStyle="#ffffff0c";
+  ctx.lineWidth=1;
+  for(let i=0;i<600;i+=25) {
+    ctx.beginPath();
+    ctx.moveTo(i,0);
+    ctx.lineTo(i,600);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0,i);
+    ctx.lineTo(600,i);
+    ctx.stroke();
+  }
+
+  racks.forEach((r,i)=>{
+    rectangle(ctx,r.x,r.y,r.w,r.h,"#795735");
+    ctx.strokeStyle="#c8a46e";
+    ctx.lineWidth=3;
+    ctx.strokeRect(r.x,r.y,r.w,r.h);
+    for(let j=1;j<5;j++) {
+      rectangle(ctx,r.x+j*29,r.y+5,3,r.h-10,"#ae8958");
+    }
+    ctx.fillStyle="#ead4b4";
+    ctx.font="14px Arial";
+    ctx.textAlign="center";
+    ctx.fillText(
+      (i%2?"R":"L")+"-"+(Math.floor(i/2)+1),
+      r.x+r.w/2,r.y+r.h/2
+    );
+  });
+
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(heading);
+
+  rectangle(ctx,-18,-80,9,50,"#c7d0d8");
+  rectangle(ctx,9,-80,9,50,"#c7d0d8");
+  rectangle(ctx,-28,-30,56,78,collision?"#c85b43":"#e9b93d");
+  rectangle(ctx,-28,-30,56,8,"#687481");
+  rectangle(ctx,-34,-17,10,22,"#11161c");
+  rectangle(ctx,24,-17,10,22,"#11161c");
+  rectangle(ctx,-18,0,36,27,"#48545f");
+
+  ctx.save();
+  ctx.translate(0,35);
+  ctx.rotate(steering);
+  rectangle(ctx,-8,-15,16,30,"#11161c");
+  rectangle(ctx,-1,-11,2,22,"#a8b4bf");
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawWheel() {
+  rectangle(wc,0,0,200,200,"#202933");
+  wc.save();
+  wc.translate(100,100);
+  wc.rotate(steering/0.65);
+  wc.strokeStyle="#8494a3";
+  wc.lineWidth=15;
+  wc.beginPath();
+  wc.arc(0,0,70,0,Math.PI*2);
+  wc.stroke();
+
+  wc.lineWidth=9;
+  for(let a of [0,2.094,4.188]) {
+    wc.beginPath();
+    wc.moveTo(0,0);
+    wc.lineTo(Math.sin(a)*65,-Math.cos(a)*65);
+    wc.stroke();
+  }
+
+  wc.fillStyle="#e9b93d";
+  wc.beginPath();
+  wc.arc(0,-70,12,0,Math.PI*2);
+  wc.fill();
+  wc.restore();
+
+  document.getElementById("angle").textContent =
+    Math.round(steering*180/Math.PI)+" degrees";
+}
+
+function drawLever() {
+  rectangle(lc,0,0,200,200,"#202933");
+  rectangle(lc,82,20,36,160,"#11171e");
+  rectangle(lc,65,99,70,2,"#8494a3");
+  rectangle(lc,62,86-travel*70,76,28,"#b8c5d1");
+
+  lc.font="bold 13px Arial";
+  lc.fillStyle="#8ed5ad";
+  lc.fillText("F",150,30);
+  lc.fillStyle="#a8b4bf";
+  lc.fillText("N",150,105);
+  lc.fillStyle="#e7b67d";
+  lc.fillText("R",150,180);
+}
+
+let previousTime=0;
+
+function frame(time) {
+  const dt=previousTime?
+    Math.min((time-previousTime)/1000,0.03):0;
+  previousTime=time;
+
+  if(keys.a) steering=clamp(steering-1.5*dt,-1.15,1.15);
+  if(keys.d) steering=clamp(steering+1.5*dt,-1.15,1.15);
+
+  if(travelPointer===null) {
+    travel=keys.w?1:keys.s?-1:0;
+  }
+
+  speed+=(-travel*95-speed)*Math.min(1,dt*8);
+
+  const dh=-speed*Math.tan(steering)/52*dt;
+  const mid=heading+dh/2;
+
+  const nx=x+Math.sin(mid)*speed*dt;
+  const ny=y-Math.cos(mid)*speed*dt;
+
+  collision=blocked(nx,ny,heading+dh);
+
+  if(!collision) {
+    x=nx;
+    y=ny;
+    heading+=dh;
+  } else {
+    speed=0;
+  }
+
+  drawWorld();
+  drawWheel();
+  drawLever();
+
+  document.getElementById("status").textContent =
+    collision?"CHASSIS CONTACT":
+    travel>0.02?"FORWARD - FORKS TRAILING":
+    travel<-0.02?"REVERSE - FORKS FIRST":
+    "NEUTRAL";
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
